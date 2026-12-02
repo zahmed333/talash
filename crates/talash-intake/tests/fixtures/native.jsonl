@@ -1,0 +1,8 @@
+{"type":"end","run_id":"0000000000000000000000000000000b","status":"success","project":"nat","ts":1700000005000000,"tokens":42,"cost_nanos":900,"outputs":["assistant: native done"]}
+{"type":"start","run_id":"0000000000000000000000000000000b","trace_id":"000000000000000000000000000000aa","parent_id":"0000000000000000000000000000000a","thread_id":"7","project":"nat","ts":1700000002000000,"kind":"llm","name":"native-llm","attrs":{"model":"tiny","n":3,"ok":true,"ratio":0.5},"tags":["t1"],"inputs":["user: native hello"]}
+
+{"type":"start","run_id":"0000000000000000000000000000000a","trace_id":"000000000000000000000000000000aa","project":"nat","ts":1700000001000000,"kind":"chain","name":"native-root"}
+this line is not json
+{"type":"feedback","trace_id":"000000000000000000000000000000aa","project":"nat","ts":1700000009000000,"key":"quality","score":0.25}
+{"type":"start","project":"","ts":5,"run_id":"3"}
+{"type":"start","project":"nat"}

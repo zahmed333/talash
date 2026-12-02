@@ -1,0 +1,12 @@
+[package]
+name = "talash-probe"
+description = "Times the engine core's ingest path alone (no message store), inline versus with worker threads."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+talash-core = { path = "../talash-core" }
+talash-host = { path = "../talash-host" }
+talash-gen = { path = "../talash-gen" }

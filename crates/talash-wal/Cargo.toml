@@ -1,0 +1,10 @@
+[package]
+name = "talash-wal"
+description = "A write-ahead log of trace events: append, sync, replay from a sequence number, truncate."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+hashbrown = "0.15"

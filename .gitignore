@@ -1,0 +1,13 @@
+# Build output
+/target/
+
+# Benchmark data and scratch results (regenerable)
+/data-rs/
+/data/
+/results-rs*/
+/prototype/data*/
+*.tmp
+
+# Python
+__pycache__/
+*.pyc

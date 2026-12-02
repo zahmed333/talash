@@ -1,0 +1,15 @@
+[package]
+name = "talash-core"
+description = "The talash storage and query core: open-run table, zero-copy segments, query executor."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+talash-types.workspace = true
+bytemuck.workspace = true
+hashbrown.workspace = true
+
+[dev-dependencies]
+talash-text = { path = "../talash-text" }
+talash-gen.workspace = true

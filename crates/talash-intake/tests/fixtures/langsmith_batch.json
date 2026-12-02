@@ -1,0 +1,89 @@
+{
+  "post": [
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "trace_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "dotted_order": "20240501T120000000000Zaaaaaaaa-0000-4000-8000-000000000001",
+      "name": "support-agent",
+      "run_type": "chain",
+      "start_time": "2024-05-01T12:00:00.000000",
+      "inputs": {"question": "Where is my parcel?"},
+      "extra": {"metadata": {"thread_id": "11111111-2222-4333-8444-555555555555", "customer": "acme", "revision": 3, "name": "reserved-clash"}},
+      "tags": ["prod", "vip"],
+      "session_name": "support"
+    },
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000002",
+      "trace_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "parent_run_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "dotted_order": "20240501T120000000000Zaaaaaaaa-0000-4000-8000-000000000001.20240501T120001500000Zaaaaaaaa-0000-4000-8000-000000000002",
+      "name": "ChatAnthropic",
+      "run_type": "llm",
+      "start_time": "2024-05-01T14:00:01.5+02:00",
+      "end_time": "2024-05-01T12:00:03Z",
+      "inputs": {"messages": [[
+        {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", "SystemMessage"], "kwargs": {"content": "You help with parcels."}},
+        {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", "HumanMessage"], "kwargs": {"content": "Where is my parcel?"}}
+      ]]},
+      "outputs": {
+        "generations": [[{"text": "Let me look it up.", "message": {"lc": 1, "type": "constructor", "id": ["langchain", "schema", "messages", "AIMessage"], "kwargs": {"content": "Let me look it up.", "tool_calls": [{"name": "track", "args": {"id": "P-77"}, "id": "t1"}]}}}]],
+        "llm_output": {"token_usage": {"prompt_tokens": 50, "completion_tokens": 12, "total_tokens": 62}, "model_name": "claude-x"}
+      },
+      "extra": {"metadata": {"ls_model_name": "claude-x", "ls_provider": "anthropic", "thread_id": "11111111-2222-4333-8444-555555555555"}, "invocation_params": {"model": "ignored"}},
+      "session_name": "support"
+    },
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000003",
+      "trace_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "parent_run_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "name": "track",
+      "run_type": "tool",
+      "start_time": "2024-05-01T12:00:03Z",
+      "inputs": {"id": "P-77"},
+      "extra": {"metadata": {"thread_id": "11111111-2222-4333-8444-555555555555"}},
+      "session_name": "support"
+    },
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000004",
+      "trace_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "parent_run_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "name": "ChatAnthropic",
+      "run_type": "llm",
+      "start_time": "2024-05-01T12:00:04",
+      "inputs": {"messages": [[
+        {"role": "system", "content": "You help with parcels."},
+        {"type": "human", "content": "Where is my parcel?"},
+        {"type": "ai", "content": "Let me look it up.", "tool_calls": [{"name": "track", "args": {"id": "P-77"}, "id": "t1"}]},
+        {"type": "tool", "content": "In transit, arriving Tuesday", "tool_call_id": "t1"}
+      ]]},
+      "extra": {"metadata": {"ls_model_name": "claude-x", "thread_id": "11111111-2222-4333-8444-555555555555"}},
+      "session_name": "support"
+    },
+    {
+      "id": "not-a-valid-run",
+      "start_time": "yesterday",
+      "name": "bad one"
+    }
+  ],
+  "patch": [
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000003",
+      "trace_id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "end_time": "2024-05-01T12:00:04.000000+00:00",
+      "outputs": {"output": "In transit, arriving Tuesday"}
+    },
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000004",
+      "end_time": "2024-05-01T12:00:05.25Z",
+      "outputs": {"generations": [[{"text": "Your parcel arrives Tuesday.", "message": {"type": "ai", "content": "Your parcel arrives Tuesday."}}]]},
+      "extra": {"metadata": {"usage_metadata": {"input_tokens": 80, "output_tokens": 9}}}
+    },
+    {
+      "id": "aaaaaaaa-0000-4000-8000-000000000001",
+      "end_time": "2024-05-01T12:00:06Z",
+      "error": "AgentTimeout: gave up after 6s",
+      "outputs": {}
+    },
+    {"id": "aaaaaaaa-0000-4000-8000-000000000009"}
+  ]
+}

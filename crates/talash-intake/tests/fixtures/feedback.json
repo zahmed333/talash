@@ -1,0 +1,6 @@
+[
+  {"trace_id": "5b8efff798038103d269b633813fc60c", "project": "travel-svc", "key": "helpfulness", "score": 0.9, "ts": 1700000100000000},
+  {"run_id": "aaaaaaaa-0000-4000-8000-000000000001", "key": "correct", "score": true, "created_at": "2024-05-01T12:10:00Z", "comment": "ok", "session_name": "support"},
+  {"trace_id": "5b8efff798038103d269b633813fc60c", "key": "no-score"},
+  "garbage"
+]

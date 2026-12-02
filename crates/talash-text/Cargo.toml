@@ -1,0 +1,12 @@
+[package]
+name = "talash-text"
+description = "Content-addressed message storage, list prefix tree and full-text index for talash."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
+fst = "0.4"
+hashbrown = "0.15"

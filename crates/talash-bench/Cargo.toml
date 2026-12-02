@@ -1,0 +1,22 @@
+[package]
+name = "talash-bench"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "talash_bench"
+path = "src/lib.rs"
+
+[[bin]]
+name = "talash-bench"
+path = "src/main.rs"
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+talash-gen = { path = "../talash-gen" }
+talash-core = { path = "../talash-core" }
+talash-baseline = { path = "../talash-baseline" }
+talash-text = { path = "../talash-text" }
+talash-host = { path = "../talash-host" }
+serde_json = "1"

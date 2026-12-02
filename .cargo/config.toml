@@ -1,0 +1,4 @@
+# Local builds target this machine's CPU (AVX2, BMI2, POPCNT). For a portable
+# build, delete this file or set target-cpu=x86-64-v3.
+[build]
+rustflags = ["-C", "target-cpu=native"]

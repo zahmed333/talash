@@ -1,0 +1,17 @@
+[package]
+name = "talash-ffi"
+description = "C ABI for talash: JSON in, JSON out."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "talash_ffi"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+talash-core = { path = "../talash-core" }
+talash-text = { path = "../talash-text" }
+talash-wire = { path = "../talash-wire" }
+serde_json = "1"

@@ -1,0 +1,160 @@
+{
+  "resourceSpans": [
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "travel-svc"}},
+          {"key": "deployment.environment.name", "value": {"stringValue": "prod"}},
+          {"key": "service.instance.id", "value": {"intValue": "7"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "scope": {"name": "opentelemetry.instrumentation.genai", "version": "0.1"},
+          "spans": [
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "00f067aa0ba902b2",
+              "parentSpanId": "00f067aa0ba902b1",
+              "name": "chat claude-sonnet",
+              "kind": 3,
+              "startTimeUnixNano": "1700000001000000000",
+              "endTimeUnixNano": "1700000003000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "anthropic"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "claude-sonnet"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "claude-sonnet-20260101"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "conv-42"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "120"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": 30}},
+                {"key": "gen_ai.request.temperature", "value": {"doubleValue": 0.5}},
+                {"key": "gen_ai.response.finish_reasons", "value": {"arrayValue": {"values": [{"stringValue": "tool_call"}]}}},
+                {"key": "gen_ai.system_instructions", "value": {"stringValue": "[{\"type\":\"text\",\"content\":\"You are a helpful travel assistant.\"}]"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the weather in Paris?\"}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}],\"finish_reason\":\"tool_call\"}]"}},
+                {"key": "name", "value": {"stringValue": "clashes-with-reserved-key"}}
+              ],
+              "status": {}
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "00f067aa0ba902b3",
+              "parentSpanId": "00f067aa0ba902b1",
+              "name": "execute_tool get_weather",
+              "kind": 1,
+              "startTimeUnixNano": "1700000003000000000",
+              "endTimeUnixNano": "1700000004000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "execute_tool"}},
+                {"key": "gen_ai.tool.name", "value": {"stringValue": "get_weather"}},
+                {"key": "gen_ai.tool.call.id", "value": {"stringValue": "call_1"}},
+                {"key": "gen_ai.tool.call.arguments", "value": {"stringValue": "{\"city\":\"Paris\"}"}},
+                {"key": "gen_ai.tool.call.result", "value": {"stringValue": "{\"temp_c\":18,\"sky\":\"cloudy\"}"}}
+              ],
+              "status": {"code": 1}
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "00f067aa0ba902b4",
+              "parentSpanId": "00f067aa0ba902b1",
+              "name": "chat claude-sonnet",
+              "kind": 3,
+              "startTimeUnixNano": "1700000004000000000",
+              "endTimeUnixNano": "1700000006000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "anthropic"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "claude-sonnet"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "conv-42"}},
+                {"key": "gen_ai.usage.input_tokens", "value": {"intValue": "200"}},
+                {"key": "gen_ai.usage.output_tokens", "value": {"intValue": "25"}},
+                {"key": "talash.cost_nanos", "value": {"intValue": "4500000"}},
+                {"key": "gen_ai.system_instructions", "value": {"stringValue": "[{\"type\":\"text\",\"content\":\"You are a helpful travel assistant.\"}]"}},
+                {"key": "gen_ai.input.messages", "value": {"stringValue": "[{\"role\":\"user\",\"parts\":[{\"type\":\"text\",\"content\":\"What is the weather in Paris?\"}]},{\"role\":\"assistant\",\"parts\":[{\"type\":\"tool_call\",\"id\":\"call_1\",\"name\":\"get_weather\",\"arguments\":{\"city\":\"Paris\"}}]},{\"role\":\"tool\",\"parts\":[{\"type\":\"tool_call_response\",\"id\":\"call_1\",\"response\":{\"temp_c\":18,\"sky\":\"cloudy\"}}]}]"}},
+                {"key": "gen_ai.output.messages", "value": {"stringValue": "[{\"role\":\"assistant\",\"parts\":[{\"type\":\"text\",\"content\":\"It is 18 degrees and cloudy in Paris.\"}],\"finish_reason\":\"stop\"}]"}}
+              ],
+              "status": {"code": 1}
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "00f067aa0ba902b5",
+              "parentSpanId": "00f067aa0ba902b1",
+              "name": "chat claude-sonnet",
+              "kind": 3,
+              "startTimeUnixNano": "1700000006000000000",
+              "endTimeUnixNano": "1700000007000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "chat"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "anthropic"}},
+                {"key": "gen_ai.request.model", "value": {"stringValue": "claude-sonnet"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "conv-42"}},
+                {"key": "error.type", "value": {"stringValue": "rate_limit_error"}},
+                {"key": "retry", "value": {"boolValue": true}}
+              ],
+              "status": {"code": 2, "message": "429 rate limited"}
+            },
+            {
+              "traceId": "5b8efff798038103d269b633813fc60c",
+              "spanId": "00f067aa0ba902b1",
+              "parentSpanId": "",
+              "name": "invoke_agent travel-bot",
+              "kind": 1,
+              "startTimeUnixNano": "1700000000000000000",
+              "endTimeUnixNano": "1700000009000000000",
+              "attributes": [
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "invoke_agent"}},
+                {"key": "gen_ai.agent.name", "value": {"stringValue": "travel-bot"}},
+                {"key": "gen_ai.provider.name", "value": {"stringValue": "anthropic"}},
+                {"key": "gen_ai.conversation.id", "value": {"stringValue": "conv-42"}}
+              ],
+              "status": {"code": 1}
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "resource": {
+        "attributes": [
+          {"key": "service.name", "value": {"stringValue": "ignored-service"}},
+          {"key": "talash.project", "value": {"stringValue": "legacy-proj"}}
+        ]
+      },
+      "scopeSpans": [
+        {
+          "spans": [
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "2222222222222222",
+              "name": "completion",
+              "startTimeUnixNano": 1700000010000000000,
+              "endTimeUnixNano": 1700000011500000000,
+              "attributes": [
+                {"key": "gen_ai.system", "value": {"stringValue": "openai"}},
+                {"key": "gen_ai.operation.name", "value": {"stringValue": "text_completion"}},
+                {"key": "gen_ai.response.model", "value": {"stringValue": "gpt-legacy"}},
+                {"key": "session.id", "value": {"stringValue": "sess-9"}}
+              ],
+              "events": [
+                {"name": "gen_ai.system.message", "timeUnixNano": "1700000010000000000", "attributes": [{"key": "content", "value": {"stringValue": "Be brief."}}]},
+                {"name": "gen_ai.user.message", "timeUnixNano": "1700000010000000001", "attributes": [{"key": "content", "value": {"stringValue": "Say hello to the legacy exporter"}}]},
+                {"name": "gen_ai.choice", "timeUnixNano": "1700000011000000000", "attributes": [{"key": "index", "value": {"intValue": "0"}}, {"key": "message", "value": {"stringValue": "{\"role\":\"assistant\",\"content\":\"hello legacy world\"}"}}]}
+              ]
+            },
+            {
+              "traceId": "11111111111111111111111111111111",
+              "spanId": "3333333333333333",
+              "name": "plain http span",
+              "startTimeUnixNano": "1700000012000000000",
+              "attributes": [
+                {"key": "http.status_code", "value": {"intValue": "200"}},
+                {"key": "tags", "value": {"kvlistValue": {"values": [{"key": "a", "value": {"stringValue": "b"}}]}}}
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

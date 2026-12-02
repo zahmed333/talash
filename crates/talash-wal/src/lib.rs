@@ -1,0 +1,265 @@
+//! A write-ahead log of trace events.
+//!
+//! A host appends each event here and syncs before acknowledging it, then
+//! hands it to the lake under the sequence number the log assigned. After a
+//! crash it replays from `Lake::replay_from`. After each lake commit it
+//! truncates everything older than that.
+//!
+//! An agent re-sends its whole conversation with every model call, so logging
+//! events verbatim would write the same messages over and over. Within one
+//! log file each distinct message body is written once; later uses are a
+//! 16-byte reference. Replaying a file therefore reads it from its start.
+
+mod codec;
+
+use std::fs::{self, File, OpenOptions};
+use std::io::{BufWriter, Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use hashbrown::{HashMap, HashSet};
+use talash_types::util::hash64;
+use talash_types::{Error, Event, Result};
+
+const MAGIC: u64 = 0x3130_4c41_574c_5454; // "TTLWAL01"
+const HEADER: usize = 24; // magic, first sequence number, hash seed
+const RECORD_HEADER: usize = 16; // payload length u32, check u32, sequence u64
+/// Larger than any sane event; a longer length means a torn or corrupt record.
+const MAX_RECORD: usize = 1 << 30;
+
+#[derive(Clone, Debug)]
+pub struct WalConfig {
+    /// Start a new file once the current one reaches this size.
+    pub file_bytes: u64,
+}
+
+impl Default for WalConfig {
+    fn default() -> WalConfig {
+        WalConfig { file_bytes: 64 << 20 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ReplayStats {
+    /// Records handed to the callback.
+    pub applied: u64,
+    /// Records read only to rebuild a file's message dictionary.
+    pub skipped: u64,
+    pub bytes: u64,
+}
+
+struct Current {
+    out: BufWriter<File>,
+    bytes: u64,
+    seed: u64,
+    /// Message bodies already written to this file.
+    seen: HashSet<u128>,
+}
+
+pub struct Wal {
+    dir: PathBuf,
+    cfg: WalConfig,
+    /// (first sequence number, path), ascending. The last may be `current`.
+    files: Vec<(u64, PathBuf)>,
+    current: Option<Current>,
+    next_seq: u64,
+    scratch: Vec<u8>,
+}
+
+fn file_name(first_seq: u64) -> String {
+    format!("wal-{first_seq:020}.log")
+}
+
+fn check(seq: u64, payload: &[u8]) -> u32 {
+    (hash64(payload) ^ seq.wrapping_mul(0x9e37_79b9_7f4a_7c15)) as u32
+}
+
+impl Wal {
+    /// Open the log in `dir`. New records are numbered from the larger of
+    /// what the log itself implies and `min_next_seq` (pass the lake's
+    /// `last_seq() + 1`, so numbers keep increasing after a full truncation).
+    /// A torn record at the end of the newest file is cut off.
+    pub fn open(dir: impl AsRef<Path>, cfg: WalConfig, min_next_seq: u64) -> Result<Wal> {
+        let dir = dir.as_ref().to_path_buf();
+        fs::create_dir_all(&dir)?;
+        let mut files: Vec<(u64, PathBuf)> = Vec::new();
+        for e in fs::read_dir(&dir)? {
+            let e = e?;
+            let name = e.file_name().to_string_lossy().into_owned();
+            if let Some(first) = name.strip_prefix("wal-").and_then(|s| s.strip_suffix(".log")) {
+                if let Ok(first) = first.parse::<u64>() {
+                    files.push((first, e.path()));
+                }
+            }
+        }
+        files.sort();
+        let mut next_seq = min_next_seq.max(1);
+        // Only the newest file can end in a torn record: older ones were
+        // closed by a later open, which cut any torn tail off then.
+        if let Some((first, path)) = files.last().cloned() {
+            let (last, valid_len) = scan_tail(&path, first)?;
+            if valid_len < fs::metadata(&path)?.len() {
+                OpenOptions::new().write(true).open(&path)?.set_len(valid_len)?;
+            }
+            next_seq = next_seq.max(last.map_or(first, |s| s + 1));
+        }
+        Ok(Wal { dir, cfg, files, current: None, next_seq, scratch: Vec::new() })
+    }
+
+    /// The sequence number the next appended event will get.
+    pub fn next_seq(&self) -> u64 {
+        self.next_seq
+    }
+
+    pub fn file_count(&self) -> usize {
+        self.files.len()
+    }
+
+    fn roll(&mut self) -> Result<()> {
+        if let Some(mut c) = self.current.take() {
+            c.out.flush()?;
+            c.out.get_ref().sync_data()?;
+        }
+        let path = self.dir.join(file_name(self.next_seq));
+        let mut out = BufWriter::with_capacity(1 << 20, File::create(&path)?);
+        let seed = {
+            use std::hash::{BuildHasher, Hasher};
+            std::collections::hash_map::RandomState::new().build_hasher().finish()
+        };
+        out.write_all(&MAGIC.to_le_bytes())?;
+        out.write_all(&self.next_seq.to_le_bytes())?;
+        out.write_all(&seed.to_le_bytes())?;
+        // A stale file of the same name (left by a crash before anything in
+        // it was synced) is simply replaced.
+        self.files.retain(|f| f.0 != self.next_seq);
+        self.files.push((self.next_seq, path));
+        self.current = Some(Current { out, bytes: HEADER as u64, seed, seen: HashSet::new() });
+        Ok(())
+    }
+
+    /// Append an event and return its sequence number. Buffered: the event is
+    /// durable only after [`Wal::sync`].
+    pub fn append(&mut self, ev: &Event) -> Result<u64> {
+        if self.current.as_ref().is_none_or(|c| c.bytes >= self.cfg.file_bytes) {
+            self.roll()?;
+        }
+        let c = self.current.as_mut().expect("rolled above");
+        let seq = self.next_seq;
+        self.scratch.clear();
+        codec::encode(ev, c.seed, &mut c.seen, &mut self.scratch);
+        if self.scratch.len() > MAX_RECORD {
+            return Err(Error::Invalid("event too large for the log".into()));
+        }
+        c.out.write_all(&(self.scratch.len() as u32).to_le_bytes())?;
+        c.out.write_all(&check(seq, &self.scratch).to_le_bytes())?;
+        c.out.write_all(&seq.to_le_bytes())?;
+        c.out.write_all(&self.scratch)?;
+        c.bytes += (RECORD_HEADER + self.scratch.len()) as u64;
+        self.next_seq += 1;
+        Ok(seq)
+    }
+
+    /// Make everything appended so far durable.
+    pub fn sync(&mut self) -> Result<()> {
+        if let Some(c) = self.current.as_mut() {
+            c.out.flush()?;
+            c.out.get_ref().sync_data()?;
+        }
+        Ok(())
+    }
+
+    /// Call `f(sequence number, event)` for every record numbered `from` or
+    /// later, in order. Call before appending.
+    pub fn replay(&mut self, from: u64, mut f: impl FnMut(u64, Event) -> Result<()>) -> Result<ReplayStats> {
+        self.sync()?;
+        let mut stats = ReplayStats::default();
+        for i in 0..self.files.len() {
+            // A file is needed only if it can hold a record numbered `from` or later.
+            if self.files.get(i + 1).is_some_and(|next| next.0 <= from) {
+                continue;
+            }
+            let (first, path) = &self.files[i];
+            let mut bytes = Vec::new();
+            File::open(path)?.read_to_end(&mut bytes)?;
+            stats.bytes += bytes.len() as u64;
+            let last_file = i + 1 == self.files.len();
+            let Some(seed) = read_header(&bytes, *first) else {
+                if last_file {
+                    break; // a file created just before a crash, never synced
+                }
+                return Err(Error::Corrupt(format!("log file {} has a bad header", path.display())));
+            };
+            let mut dict: HashMap<u128, Arc<str>> = HashMap::new();
+            let mut at = HEADER;
+            while let Some((seq, payload, next)) = read_record(&bytes, at) {
+                let ev = codec::decode(payload, seed, &mut dict)?;
+                if seq >= from {
+                    f(seq, ev)?;
+                    stats.applied += 1;
+                } else {
+                    stats.skipped += 1;
+                }
+                at = next;
+            }
+            if at != bytes.len() && !last_file {
+                return Err(Error::Corrupt(format!("log file {} is damaged at byte {at}", path.display())));
+            }
+        }
+        Ok(stats)
+    }
+
+    /// Delete files that hold only records numbered below `seq`. Returns how
+    /// many were deleted.
+    pub fn truncate_before(&mut self, seq: u64) -> Result<usize> {
+        let mut deleted = 0;
+        // File i can go once the file after it starts at or below `seq`.
+        while self.files.len() > 1 && self.files[1].0 <= seq {
+            let (_, path) = self.files.remove(0);
+            fs::remove_file(&path)?;
+            deleted += 1;
+        }
+        // The only file left can go too if the log has moved past it and it is closed.
+        if self.files.len() == 1 && self.next_seq <= seq && self.current.is_none() {
+            let (_, path) = self.files.remove(0);
+            fs::remove_file(&path)?;
+            deleted += 1;
+        }
+        Ok(deleted)
+    }
+}
+
+fn read_header(bytes: &[u8], first_seq: u64) -> Option<u64> {
+    let u = |at: usize| Some(u64::from_le_bytes(bytes.get(at..at + 8)?.try_into().ok()?));
+    (u(0)? == MAGIC && u(8)? == first_seq).then_some(())?;
+    u(16)
+}
+
+/// The record at `at`: (sequence number, payload, offset of the next record),
+/// or `None` if there is no intact record there.
+fn read_record(bytes: &[u8], at: usize) -> Option<(u64, &[u8], usize)> {
+    let head = bytes.get(at..at + RECORD_HEADER)?;
+    let len = u32::from_le_bytes(head[0..4].try_into().ok()?) as usize;
+    let sum = u32::from_le_bytes(head[4..8].try_into().ok()?);
+    let seq = u64::from_le_bytes(head[8..16].try_into().ok()?);
+    if len > MAX_RECORD {
+        return None;
+    }
+    let payload = bytes.get(at + RECORD_HEADER..at + RECORD_HEADER + len)?;
+    (check(seq, payload) == sum).then_some((seq, payload, at + RECORD_HEADER + len))
+}
+
+/// The last intact record's sequence number in a file, and the length of the
+/// file's intact prefix.
+fn scan_tail(path: &Path, first_seq: u64) -> Result<(Option<u64>, u64)> {
+    let mut bytes = Vec::new();
+    File::open(path)?.read_to_end(&mut bytes)?;
+    if read_header(&bytes, first_seq).is_none() {
+        return Ok((None, 0));
+    }
+    let (mut at, mut last) = (HEADER, None);
+    while let Some((seq, _, next)) = read_record(&bytes, at) {
+        last = Some(seq);
+        at = next;
+    }
+    Ok((last, at as u64))
+}

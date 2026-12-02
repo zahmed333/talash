@@ -1,0 +1,11 @@
+[package]
+name = "talash-types"
+description = "Contracts shared by every talash crate: events, query types, engine and storage traits, posting containers."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+bytemuck.workspace = true
+memmap2.workspace = true
+xxhash-rust.workspace = true

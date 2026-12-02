@@ -1,0 +1,18 @@
+[package]
+name = "talash-cli"
+description = "The talash command line: a JSONL request server, a bulk importer and a synthetic event generator."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "talash"
+path = "src/main.rs"
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+talash-core = { path = "../talash-core" }
+talash-text = { path = "../talash-text" }
+talash-wire = { path = "../talash-wire" }
+talash-gen = { path = "../talash-gen" }
+serde_json = "1"

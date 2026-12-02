@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-labelledby="t d">
+  <title id="t">talash</title>
+  <desc id="d">A trace, drawn as a small tree of connected runs, above the layered surface of a lake.</desc>
+  <!-- Colours: combination 321 of Sanzo Wada's "A Dictionary of Color Combinations" (Seigensha):
+       Sulphur Yellow #f5f5b8, Salvia Blue #96bfe6, Light Brown Drab #b08699, Deep Slate Olive #172713. -->
+  <rect width="1200" height="320" fill="#f5f5b8"/>
+
+  <!-- the lake: sealed layers, deeper ones fainter -->
+  <path d="M0 236 C 150 216, 300 256, 450 236 S 750 216, 900 236 S 1100 252, 1200 236 V320 H0 Z" fill="#96bfe6" opacity="0.4"/>
+  <path d="M0 262 C 160 244, 320 280, 480 262 S 780 244, 940 262 S 1120 276, 1200 262 V320 H0 Z" fill="#96bfe6" opacity="0.7"/>
+  <path d="M0 290 C 170 276, 340 304, 510 290 S 810 276, 980 290 S 1130 300, 1200 290 V320 H0 Z" fill="#96bfe6"/>
+
+  <!-- a trace: one root run and the runs beneath it -->
+  <g stroke="#b08699" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M840 70 V112 M840 112 H760 V150 M840 112 H920 V150 M760 150 V188 M920 150 H1000 V188 M920 150 V188"/>
+  </g>
+  <g fill="#b08699">
+    <circle cx="840" cy="70" r="11"/>
+    <circle cx="760" cy="150" r="8"/>
+    <circle cx="920" cy="150" r="8"/>
+    <circle cx="760" cy="188" r="6"/>
+    <circle cx="920" cy="188" r="6"/>
+    <circle cx="1000" cy="188" r="6"/>
+  </g>
+  <!-- where the trace meets the water -->
+  <g stroke="#b08699" stroke-width="2" stroke-dasharray="2 7" stroke-linecap="round" opacity="0.7">
+    <path d="M760 196 V232 M920 196 V236 M1000 196 V238"/>
+  </g>
+
+  <text x="72" y="150" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="84" font-weight="700" fill="#172713" letter-spacing="-2">talash</text>
+  <text x="76" y="196" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="25" fill="#172713" opacity="0.8">a storage and query engine for AI-agent traces</text>
+</svg>

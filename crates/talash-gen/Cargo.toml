@@ -1,0 +1,8 @@
+[package]
+name = "talash-gen"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+talash-types = { path = "../talash-types" }
