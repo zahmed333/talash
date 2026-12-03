@@ -8,6 +8,7 @@ license.workspace = true
 [dependencies]
 talash-types = { path = "../talash-types" }
 talash-core = { path = "../talash-core" }
+talash-wal = { path = "../talash-wal" }
 
 [dev-dependencies]
 talash-gen = { path = "../talash-gen" }

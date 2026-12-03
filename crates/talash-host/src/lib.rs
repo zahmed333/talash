@@ -6,6 +6,10 @@
 //! a host with its own executor would do the same three things: take jobs
 //! after writing, run them elsewhere, and hand the results back to the writer.
 
+mod durable;
+
+pub use durable::{Durable, DurableOptions};
+
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
@@ -62,6 +66,23 @@ impl<T: TextStore> Shard<T> {
     pub fn ingest(&mut self, ev: &Event) -> Result<()> {
         self.lake.ingest(ev)?;
         self.pump()
+    }
+
+    /// Ingest under the host's own sequence number; see `Lake::ingest_at`.
+    pub fn ingest_at(&mut self, seq: u64, ev: &Event) -> Result<()> {
+        self.lake.ingest_at(seq, ev)?;
+        self.pump()
+    }
+
+    /// Commit whatever is installed, without waiting for outstanding jobs
+    /// and without forcing anything to seal. Cheap enough to call often.
+    pub fn commit(&mut self) -> Result<()> {
+        self.pump()?;
+        self.lake.checkpoint()
+    }
+
+    pub(crate) fn lake_mut(&mut self) -> &mut Lake<T> {
+        &mut self.lake
     }
 
     /// Hand ready jobs to the workers and install any results that are back.

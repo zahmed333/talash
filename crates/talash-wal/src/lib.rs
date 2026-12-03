@@ -18,7 +18,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use hashbrown::{HashMap, HashSet};
-use talash_types::util::hash64;
+use talash_types::util::hash64_seed;
 use talash_types::{Error, Event, Result};
 
 const MAGIC: u64 = 0x3130_4c41_574c_5454; // "TTLWAL01"
@@ -70,8 +70,10 @@ fn file_name(first_seq: u64) -> String {
     format!("wal-{first_seq:020}.log")
 }
 
+/// Covers the payload and every bit of the sequence number.
 fn check(seq: u64, payload: &[u8]) -> u32 {
-    (hash64(payload) ^ seq.wrapping_mul(0x9e37_79b9_7f4a_7c15)) as u32
+    let h = hash64_seed(payload, seq);
+    (h ^ (h >> 32)) as u32
 }
 
 impl Wal {
@@ -99,6 +101,11 @@ impl Wal {
         if let Some((first, path)) = files.last().cloned() {
             let (last, valid_len) = scan_tail(&path, first)?;
             if valid_len < fs::metadata(&path)?.len() {
+                // Normally a write cut short by a crash. Keep the bytes being
+                // cut beside the log in case they were something else.
+                let mut all = Vec::new();
+                File::open(&path)?.read_to_end(&mut all)?;
+                fs::write(path.with_extension("torn"), &all[valid_len as usize..])?;
                 OpenOptions::new().write(true).open(&path)?.set_len(valid_len)?;
             }
             next_seq = next_seq.max(last.map_or(first, |s| s + 1));
@@ -113,6 +120,11 @@ impl Wal {
 
     pub fn file_count(&self) -> usize {
         self.files.len()
+    }
+
+    /// The first sequence number of each log file, oldest first.
+    pub fn file_starts(&self) -> Vec<u64> {
+        self.files.iter().map(|f| f.0).collect()
     }
 
     fn roll(&mut self) -> Result<()> {
@@ -168,6 +180,16 @@ impl Wal {
         Ok(())
     }
 
+    /// Sync and close the file being written, so that a following
+    /// `truncate_before` may remove it and the next append starts a new one.
+    pub fn finish(&mut self) -> Result<()> {
+        if let Some(mut c) = self.current.take() {
+            c.out.flush()?;
+            c.out.get_ref().sync_data()?;
+        }
+        Ok(())
+    }
+
     /// Call `f(sequence number, event)` for every record numbered `from` or
     /// later, in order. Call before appending.
     pub fn replay(&mut self, from: u64, mut f: impl FnMut(u64, Event) -> Result<()>) -> Result<ReplayStats> {
@@ -183,15 +205,19 @@ impl Wal {
             File::open(path)?.read_to_end(&mut bytes)?;
             stats.bytes += bytes.len() as u64;
             let last_file = i + 1 == self.files.len();
+            if bytes.len() < HEADER && last_file {
+                break; // a file created just before a crash, never synced
+            }
             let Some(seed) = read_header(&bytes, *first) else {
-                if last_file {
-                    break; // a file created just before a crash, never synced
-                }
                 return Err(Error::Corrupt(format!("log file {} has a bad header", path.display())));
             };
             let mut dict: HashMap<u128, Arc<str>> = HashMap::new();
-            let mut at = HEADER;
+            let (mut at, mut expect) = (HEADER, *first);
             while let Some((seq, payload, next)) = read_record(&bytes, at) {
+                if seq != expect {
+                    break; // records in a file are numbered consecutively
+                }
+                expect += 1;
                 let ev = codec::decode(payload, seed, &mut dict)?;
                 if seq >= from {
                     f(seq, ev)?;
@@ -253,11 +279,17 @@ fn read_record(bytes: &[u8], at: usize) -> Option<(u64, &[u8], usize)> {
 fn scan_tail(path: &Path, first_seq: u64) -> Result<(Option<u64>, u64)> {
     let mut bytes = Vec::new();
     File::open(path)?.read_to_end(&mut bytes)?;
+    if bytes.len() < HEADER {
+        return Ok((None, 0)); // created just before a crash, never synced
+    }
     if read_header(&bytes, first_seq).is_none() {
-        return Ok((None, 0));
+        return Err(Error::Corrupt(format!("log file {} has a bad header", path.display())));
     }
     let (mut at, mut last) = (HEADER, None);
     while let Some((seq, _, next)) = read_record(&bytes, at) {
+        if seq != last.map_or(first_seq, |s: u64| s + 1) {
+            break;
+        }
         last = Some(seq);
         at = next;
     }

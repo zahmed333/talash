@@ -774,6 +774,7 @@ dependencies = [
  "talash-gen",
  "talash-text",
  "talash-types",
+ "talash-wal",
 ]
 
 [[package]]
@@ -820,6 +821,7 @@ name = "talash-wal"
 version = "0.1.0"
 dependencies = [
  "hashbrown",
+ "talash-gen",
  "talash-types",
 ]
 
