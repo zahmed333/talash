@@ -95,12 +95,21 @@ impl Blob for Mapped {
 /// contain `/` to form subdirectories.
 pub struct FsStore {
     root: PathBuf,
+    sync: bool,
 }
 
 impl FsStore {
+    /// Blobs are synced to disk before `put` returns.
     pub fn new(root: impl AsRef<Path>) -> Result<FsStore> {
         fs::create_dir_all(root.as_ref())?;
-        Ok(FsStore { root: root.as_ref().to_path_buf() })
+        Ok(FsStore { root: root.as_ref().to_path_buf(), sync: true })
+    }
+
+    /// Skip the sync on `put`: faster, but a power loss can lose blobs the
+    /// engine believes are stored. For tests and throwaway data.
+    pub fn without_sync(root: impl AsRef<Path>) -> Result<FsStore> {
+        fs::create_dir_all(root.as_ref())?;
+        Ok(FsStore { root: root.as_ref().to_path_buf(), sync: false })
     }
 
     fn path(&self, name: &str) -> PathBuf {
@@ -133,8 +142,23 @@ impl BlobStore for FsStore {
             fs::create_dir_all(parent)?;
         }
         let tmp = p.with_extension("tmp");
-        fs::write(&tmp, data)?;
+        {
+            use std::io::Write;
+            let mut f = fs::File::create(&tmp)?;
+            f.write_all(data)?;
+            if self.sync {
+                // A commit deletes log files on the strength of these blobs
+                // being on disk, so they must really be there first.
+                f.sync_all()?;
+            }
+        }
         fs::rename(&tmp, &p)?;
+        if self.sync {
+            #[cfg(unix)]
+            if let Some(Ok(d)) = p.parent().map(fs::File::open) {
+                let _ = d.sync_all();
+            }
+        }
         Ok(())
     }
     fn get(&self, name: &str) -> Result<Arc<dyn Blob>> {

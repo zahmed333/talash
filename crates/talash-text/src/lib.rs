@@ -1264,6 +1264,9 @@ impl TextStore for Store {
     }
 
     fn read_list(&self, list: ListRef, out: &mut Vec<MsgId>) {
+        if list.len as usize > self.nodes.len() {
+            return; // longer than any path here: not a ListRef this store produced
+        }
         let start = out.len();
         out.resize(start + list.len as usize, 0);
         let mut node = list.node;

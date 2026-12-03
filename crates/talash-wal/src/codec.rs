@@ -25,11 +25,19 @@ fn body_key(project: &str, body: &str, seed: u64) -> u128 {
     hash128_seed(body.as_bytes(), seed ^ hash64(project.as_bytes()))
 }
 
-fn put_msgs(out: &mut Vec<u8>, project: &str, msgs: &[Arc<str>], seed: u64, seen: &mut HashSet<u128>) {
+fn put_msgs(
+    out: &mut Vec<u8>,
+    project: &str,
+    msgs: &[Arc<str>],
+    seed: u64,
+    seen: &HashSet<u128>,
+    new: &mut Vec<u128>,
+) {
     out.extend_from_slice(&(msgs.len() as u32).to_le_bytes());
     for m in msgs {
         let key = body_key(project, m, seed);
-        if seen.insert(key) {
+        if !seen.contains(&key) && !new.contains(&key) {
+            new.push(key);
             out.push(BODY);
             put_str(out, m);
         } else {
@@ -39,7 +47,11 @@ fn put_msgs(out: &mut Vec<u8>, project: &str, msgs: &[Arc<str>], seed: u64, seen
     }
 }
 
-pub(crate) fn encode(ev: &Event, seed: u64, seen: &mut HashSet<u128>, out: &mut Vec<u8>) {
+/// Encode one event. Bodies not yet in the file are written in full and
+/// their keys appended to `new`; the caller adds those to `seen` only once
+/// the record is really in the file, so a record that is never written
+/// cannot leave later records pointing at bodies that are not there.
+pub(crate) fn encode(ev: &Event, seed: u64, seen: &HashSet<u128>, new: &mut Vec<u128>, out: &mut Vec<u8>) {
     match ev {
         Event::Start(e) => {
             out.push(START);
@@ -63,7 +75,7 @@ pub(crate) fn encode(ev: &Event, seed: u64, seen: &mut HashSet<u128>, out: &mut 
             for t in &e.tags {
                 put_str(out, t);
             }
-            put_msgs(out, &e.project, &e.inputs, seed, seen);
+            put_msgs(out, &e.project, &e.inputs, seed, seen, new);
         }
         Event::End(e) => {
             out.push(END);
@@ -75,7 +87,7 @@ pub(crate) fn encode(ev: &Event, seed: u64, seen: &mut HashSet<u128>, out: &mut 
             out.extend_from_slice(&e.tokens.to_le_bytes());
             out.extend_from_slice(&e.cost_nanos.to_le_bytes());
             put_str(out, &e.project);
-            put_msgs(out, &e.project, &e.outputs, seed, seen);
+            put_msgs(out, &e.project, &e.outputs, seed, seen, new);
         }
         Event::Feedback(e) => {
             out.push(FEEDBACK);

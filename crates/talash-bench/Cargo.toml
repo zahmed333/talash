@@ -18,5 +18,7 @@ talash-gen = { path = "../talash-gen" }
 talash-core = { path = "../talash-core" }
 talash-baseline = { path = "../talash-baseline" }
 talash-text = { path = "../talash-text" }
-talash-host = { path = "../talash-host" }
 serde_json = "1"
+
+[dev-dependencies]
+talash-host = { path = "../talash-host" }

@@ -14,7 +14,7 @@ pub use event::{
     event_to_json, filter_to_json, id_to_hex, parse_event, parse_event_str, parse_filter, parse_id,
     value_to_json,
 };
-pub use request::{execute, handle, parse_request, Request, DEFAULT_SCAN_LIMIT};
+pub use request::{execute, execute_read, handle, parse_request, Request, DEFAULT_SCAN_LIMIT};
 
 #[cfg(test)]
 mod tests;

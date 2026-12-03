@@ -158,9 +158,15 @@ fn detail_json<T: TextStore>(
     Ok(j)
 }
 
+impl Request {
+    /// True for operations that only read the lake.
+    pub fn is_read(&self) -> bool {
+        !matches!(self, Request::Ingest(_) | Request::Flush | Request::SealAll)
+    }
+}
+
 /// Run one request. Returns the `result` value and the query's work counters.
 pub fn execute<T: TextStore>(lake: &mut Lake<T>, req: Request) -> R<(J, Stats)> {
-    let mut st = Stats::default();
     let err = |e: talash_types::Error| e.to_string();
     let result = match req {
         Request::Ingest(events) => {
@@ -176,6 +182,19 @@ pub fn execute<T: TextStore>(lake: &mut Lake<T>, req: Request) -> R<(J, Stats)> 
         Request::SealAll => {
             lake.seal_all().map_err(err)?;
             json!({"segments": lake.segment_count(), "unsealed_rows": lake.unsealed_rows()})
+        }
+        read => return execute_read(lake, read),
+    };
+    Ok((result, Stats::default()))
+}
+
+/// Run a read-only request against a shared lake. Ingest, flush and seal
+/// requests are refused.
+pub fn execute_read<T: TextStore>(lake: &Lake<T>, req: Request) -> R<(J, Stats)> {
+    let mut st = Stats::default();
+    let result = match req {
+        Request::Ingest(_) | Request::Flush | Request::SealAll => {
+            return Err("this request changes the lake and is not allowed here".into());
         }
         Request::TopRuns { filter, k } => J::Array(
             lake.top_runs(&filter, k, &mut st)
@@ -206,7 +225,6 @@ pub fn execute<T: TextStore>(lake: &mut Lake<T>, req: Request) -> R<(J, Stats)> 
                 .collect(),
         ),
         Request::Scan { filter, limit, payloads } => {
-            let lake: &Lake<T> = lake;
             let mut out = Vec::new();
             let mut failure = None;
             if limit > 0 {

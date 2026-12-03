@@ -1,0 +1,28 @@
+[package]
+name = "talash-server"
+description = "HTTP front door for talash: OTLP, LangSmith and native ingest, plus the JSON query API, over sharded durable lakes."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[lib]
+name = "talash_server"
+path = "src/lib.rs"
+
+[[bin]]
+name = "talash-server"
+path = "src/main.rs"
+
+[dependencies]
+talash-types = { path = "../talash-types" }
+talash-core = { path = "../talash-core" }
+talash-text = { path = "../talash-text" }
+talash-host = { path = "../talash-host" }
+talash-wal = { path = "../talash-wal" }
+talash-intake = { path = "../talash-intake" }
+talash-wire = { path = "../talash-wire" }
+serde_json = "1"
+tiny_http = "0.12"
+
+[dev-dependencies]
+talash-gen = { path = "../talash-gen" }

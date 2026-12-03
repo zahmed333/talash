@@ -26,6 +26,9 @@ const F_TAG: u32 = 3;
 const RESERVED: [&str; 4] = ["status", "kind", "name", "tag"];
 const STATUS_BYTES: [&[u8]; 3] = [b"sopen", b"ssuccess", b"serror"];
 const MANIFEST: &str = "MANIFEST";
+/// Message-store jobs held for the host at once. A host that pumps takes
+/// them straight away, so this only bites when it has stopped.
+const MAX_PARKED_TEXT_JOBS: usize = 2;
 const MANIFEST_MAGIC: u64 = 0x3430_4e41_4d4c_5454; // "TTLMAN04"
 
 #[derive(Clone, Debug)]
@@ -55,6 +58,11 @@ pub struct Config {
     /// No single compaction reads more rows than this, which also sets the
     /// top level: batches larger than this are never merged with each other.
     pub compact_max_rows: usize,
+    /// Ignore a `Start` whose run is already in a sealed segment, as well as
+    /// one that is still unsealed. Costs a filtered lookup per `Start` across
+    /// the project's segments; turn it off only if the source of events never
+    /// re-delivers.
+    pub check_sealed_duplicates: bool,
 }
 
 impl Default for Config {
@@ -70,6 +78,7 @@ impl Default for Config {
             compaction: true,
             compact_fanin: 8,
             compact_max_rows: 4 << 20,
+            check_sealed_duplicates: true,
         }
     }
 }
@@ -319,6 +328,12 @@ pub struct Lake<T: TextStore> {
     committed_seq: u64,
     /// As of the last commit, the oldest event a host must replay after a crash.
     replay_from: u64,
+    /// The newest event applied by this instance. After a reopen it trails
+    /// `committed_seq` until the host's replay catches up.
+    applied_seq: u64,
+    /// Per project: the largest trace id in any sealed segment (an upper
+    /// bound; never lowered), to rule out sealed duplicates cheaply.
+    max_sealed_tid: Vec<u128>,
     /// Per project: feedback key -> signals ascending by (ts, trace).
     signals: Vec<HashMap<Arc<str>, Vec<Sig>>>,
     /// Message-store jobs waiting to be taken. Behind a mutex only so the
@@ -372,6 +387,8 @@ impl<T: TextStore> Lake<T> {
             last_seq: 0,
             committed_seq: 0,
             replay_from: 1,
+            applied_seq: 0,
+            max_sealed_tid: Vec::new(),
             signals: Vec::new(),
             text_jobs: Mutex::new(VecDeque::new()),
             compacting: None,
@@ -494,6 +511,7 @@ impl<T: TextStore> Lake<T> {
         self.texts.push(T::open(self.store.clone(), &format!("text/p{p:06}/"))?);
         self.signals.push(HashMap::new());
         self.proj_segs.push(Vec::new());
+        self.max_sealed_tid.push(0);
         self.dirty = true;
         Ok(self.projects.intern(name))
     }
@@ -517,8 +535,8 @@ impl<T: TextStore> Lake<T> {
         if self.mem.runs.contains_key(&ev.run_id) || self.frozen.iter().any(|f| f.mem.runs.contains_key(&ev.run_id)) {
             return Ok(());
         }
-        if replay && self.sealed_has_run(&ev.project, ev.trace_id, ev.run_id) {
-            return Ok(()); // sealed and committed before the crash
+        if (replay || self.cfg.check_sealed_duplicates) && self.sealed_has_run(&ev.project, ev.trace_id, ev.run_id) {
+            return Ok(()); // already sealed: a re-delivery, or a replay of a committed run
         }
         let p = self.project_id(&ev.project)?;
         self.codes.clear();
@@ -572,8 +590,14 @@ impl<T: TextStore> Lake<T> {
     fn put_list(&mut self, p: u32, msgs: &[Arc<str>], thread: Id) -> ListRef {
         let text = &mut self.texts[p as usize];
         let list = text.put_list(msgs, thread);
-        if let Some(job) = text.take_job() {
-            self.text_jobs.get_mut().unwrap_or_else(|e| e.into_inner()).push_back((p, job));
+        // Take a job only if the host is collecting them: each one pins the
+        // data it will build from, and a store whose jobs are not taken
+        // does the work itself.
+        let queue = self.text_jobs.get_mut().unwrap_or_else(|e| e.into_inner());
+        if queue.len() < MAX_PARKED_TEXT_JOBS {
+            if let Some(job) = text.take_job() {
+                queue.push_back((p, job));
+            }
         }
         list
     }
@@ -581,6 +605,9 @@ impl<T: TextStore> Lake<T> {
     /// Is this run in a sealed segment?
     fn sealed_has_run(&self, project: &str, trace_id: u128, run_id: u128) -> bool {
         let Some(p) = self.projects.get(project) else { return false };
+        if trace_id > self.max_sealed_tid[p as usize] {
+            return false; // newer than anything sealed (the usual case with time-ordered ids)
+        }
         let mut found = false;
         self.locate(p, trace_id, |ord, row, n| {
             found |= self.slot(ord).seg.run_id()[row..row + n].contains(&run_id);
@@ -880,10 +907,13 @@ impl<T: TextStore> Lake<T> {
     }
 
     fn register(&mut self, id: u32, name: String, seg: Arc<Segment>, level: u8, patches: Vec<(u16, Patch)>) {
+        let hi = seg.tid_range().1;
         for pe in seg.projects() {
             let list = &mut self.proj_segs[pe.project as usize];
             let at = list.partition_point(|e| (e.0, e.1) < (pe.max_start, id));
             list.insert(at, (pe.max_start, id, *pe));
+            let m = &mut self.max_sealed_tid[pe.project as usize];
+            *m = (*m).max(hi);
         }
         if self.segs.len() <= id as usize {
             self.segs.resize_with(id as usize + 1, || None);
@@ -904,7 +934,12 @@ impl<T: TextStore> Lake<T> {
             // Every run not in an installed segment is lost by a crash, so a
             // host must replay from the oldest such run's start.
             let unsealed = self.frozen.iter().map(|f| &*f.mem).chain([&self.mem]).flat_map(|m| m.seq.iter().copied());
-            let replay_from = unsealed.min().unwrap_or(self.last_seq + 1);
+            let mut replay_from = unsealed.min().unwrap_or(self.last_seq + 1);
+            if self.applied_seq < self.committed_seq {
+                // Still replaying after a reopen: events past `applied_seq`
+                // have not been seen by this instance, so they are still owed.
+                replay_from = replay_from.min(self.applied_seq + 1);
+            }
             self.write_manifest(self.last_seq, replay_from)?;
             (self.committed_seq, self.replay_from) = (self.last_seq, replay_from);
         }
@@ -1002,9 +1037,10 @@ impl<T: TextStore> Lake<T> {
         self.committed_seq = r.u64()?;
         self.replay_from = r.u64()?;
         self.last_seq = self.committed_seq;
-        if self.replay_from > self.committed_seq + 1 {
+        if self.replay_from > self.committed_seq + 1 || self.replay_from == 0 {
             return Err(bad("replay watermark"));
         }
+        self.applied_seq = self.replay_from - 1;
         let next_id = r.u32()?;
         self.seg_ids.store(next_id, Ordering::Relaxed);
         for _ in 0..r.u32()? {
@@ -1589,6 +1625,7 @@ impl<T: TextStore> Lake<T> {
             return Err(Error::Invalid(format!("event sequence {seq} is not after {}", self.last_seq)));
         }
         self.last_seq = self.last_seq.max(seq);
+        self.applied_seq = self.applied_seq.max(seq);
         self.now = self.now.max(ev.ts());
         match ev {
             Event::Start(e) => self.start(seq, e, replay)?,

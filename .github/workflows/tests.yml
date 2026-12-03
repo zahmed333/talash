@@ -1,0 +1,23 @@
+name: tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    env:
+      # The repository's own config builds for the local CPU; CI runners
+      # differ from one another, so build for a fixed baseline here.
+      RUSTFLAGS: "-C target-cpu=x86-64-v2"
+      REVIEW_SEEDS: "6"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test
+        run: cargo test --workspace --locked

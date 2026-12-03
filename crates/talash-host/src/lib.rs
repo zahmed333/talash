@@ -16,7 +16,7 @@ use std::thread::JoinHandle;
 
 use talash_core::{Config, Done, Job, Lake};
 use talash_types::{
-    Agg, BlobStore, Event, Filter, Id, Result, RunRef, Sizes, Stats, Status, TextStore, TraceEngine, TraceView,
+    Agg, BlobStore, Error, Event, Filter, Id, Result, RunRef, Sizes, Stats, Status, TextStore, TraceEngine, TraceView,
 };
 
 pub struct Shard<T: TextStore> {
@@ -25,6 +25,8 @@ pub struct Shard<T: TextStore> {
     done: Receiver<Done>,
     workers: Vec<JoinHandle<()>>,
     outstanding: usize,
+    /// The first failure of a background job since it was last asked for.
+    job_error: Option<Error>,
 }
 
 impl<T: TextStore> Shard<T> {
@@ -50,7 +52,7 @@ impl<T: TextStore> Shard<T> {
                 })
             })
             .collect();
-        Ok(Shard { lake, jobs: Some(job_tx), done: done_rx, workers, outstanding: 0 })
+        Ok(Shard { lake, jobs: Some(job_tx), done: done_rx, workers, outstanding: 0, job_error: None })
     }
 
     /// The lake, for queries.
@@ -63,15 +65,31 @@ impl<T: TextStore> Shard<T> {
         self.outstanding
     }
 
+    /// Ingest one event. An error means the event itself was not applied. A
+    /// background job failing is not an error here (the work is offered
+    /// again, and nothing is lost); it is kept for [`Shard::take_job_error`].
     pub fn ingest(&mut self, ev: &Event) -> Result<()> {
         self.lake.ingest(ev)?;
-        self.pump()
+        self.pump_quietly();
+        Ok(())
     }
 
     /// Ingest under the host's own sequence number; see `Lake::ingest_at`.
     pub fn ingest_at(&mut self, seq: u64, ev: &Event) -> Result<()> {
         self.lake.ingest_at(seq, ev)?;
-        self.pump()
+        self.pump_quietly();
+        Ok(())
+    }
+
+    fn pump_quietly(&mut self) {
+        if let Err(e) = self.pump() {
+            self.job_error.get_or_insert(e);
+        }
+    }
+
+    /// The first background-job failure since this was last called, if any.
+    pub fn take_job_error(&mut self) -> Option<Error> {
+        self.job_error.take()
     }
 
     /// Commit whatever is installed, without waiting for outstanding jobs

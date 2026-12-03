@@ -9,16 +9,12 @@ license = "MIT"
 
 [workspace.dependencies]
 talash-types = { path = "crates/talash-types" }
-talash-core = { path = "crates/talash-core" }
-talash-text = { path = "crates/talash-text" }
 talash-gen = { path = "crates/talash-gen" }
 # Pure-Rust crates only: this toolchain has no C compiler.
 bytemuck = { version = "1", features = ["extern_crate_alloc"] }
 memmap2 = "0.9"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
 hashbrown = "0.15"
-lz4_flex = "0.11"
-fst = "0.4"
 
 [profile.dev]
 opt-level = 1

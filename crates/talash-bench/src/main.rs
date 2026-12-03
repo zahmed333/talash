@@ -12,14 +12,17 @@ struct Args {
     seed: u64,
     out: PathBuf,
     data: Option<PathBuf>,
+    /// Skip the event-log baseline, which needs many gigabytes at large scale.
+    lake_only: bool,
 }
 
 fn parse_args() -> Result<Args, String> {
-    let mut a = Args { threads: 3000, seed: 7, out: PathBuf::from("results-rs"), data: None };
+    let mut a = Args { threads: 3000, seed: 7, out: PathBuf::from("results-rs"), data: None, lake_only: false };
     let mut it = std::env::args().skip(1);
     while let Some(flag) = it.next() {
         let mut val = || it.next().ok_or(format!("{flag} needs a value"));
         match flag.as_str() {
+            "--lake-only" => a.lake_only = true,
             "--threads" => a.threads = val()?.parse().map_err(|e| format!("--threads: {e}"))?,
             "--seed" => a.seed = val()?.parse().map_err(|e| format!("--seed: {e}"))?,
             "--out" => a.out = val()?.into(),
@@ -32,7 +35,7 @@ fn parse_args() -> Result<Args, String> {
 
 /// Engines under test. Each is built empty; add more with one line.
 /// Engines that persist data get `data` (the `--data` directory).
-fn engines(data: Option<&PathBuf>) -> Engines {
+fn engines(data: Option<&PathBuf>, lake_only: bool) -> Engines {
     use std::sync::Arc;
     use talash_types::BlobStore;
     // With --data the lake writes real files and reads them back through mmap.
@@ -45,10 +48,12 @@ fn engines(data: Option<&PathBuf>) -> Engines {
     };
     let lake: talash_core::Lake<talash_text::Store> =
         talash_core::Lake::open(store, talash_core::Config::default()).expect("open lake");
-    vec![
-        ("event-log".to_string(), Box::new(talash_baseline::Baseline::new()) as Box<dyn TraceEngine>),
-        ("lake".to_string(), Box::new(lake) as Box<dyn TraceEngine>),
-    ]
+    let mut all: Engines = Vec::new();
+    if !lake_only {
+        all.push(("event-log".to_string(), Box::new(talash_baseline::Baseline::new()) as Box<dyn TraceEngine>));
+    }
+    all.push(("lake".to_string(), Box::new(lake) as Box<dyn TraceEngine>));
+    all
 }
 
 fn run() -> Result<(), String> {
@@ -74,7 +79,7 @@ fn run() -> Result<(), String> {
         meta.events, meta.runs, meta.traces, gen_secs
     );
 
-    let mut engines = engines(a.data.as_ref());
+    let mut engines = engines(a.data.as_ref(), a.lake_only);
     let mut ingest = Vec::new();
     for (label, e) in engines.iter_mut() {
         let t = timed_ingest(e.as_mut(), &events).map_err(|e| e.to_string())?;

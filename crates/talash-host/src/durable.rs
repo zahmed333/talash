@@ -4,9 +4,10 @@
 //! applied. On open, the log is replayed from the lake's watermark. After
 //! each commit, the log is cut back to that watermark.
 //!
-//! Delivery is at-least-once: if `append` fails part-way, some of its events
-//! may already be in the log and will be applied on the next open even though
-//! the caller was told the call failed.
+//! Delivery is at-least-once. If `append` returns an error, its events may
+//! already be in the log. The shard then stops accepting writes and commits
+//! (so the log is never cut past them), and the next open applies them even
+//! though the caller was told the call failed.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -42,6 +43,9 @@ pub struct Durable<T: TextStore> {
     opts: DurableOptions,
     since_commit: u64,
     replayed: ReplayStats,
+    /// Set when the log and the lake may disagree; only a reopen fixes that.
+    failed: Option<String>,
+    commit_error: Option<Error>,
 }
 
 impl<T: TextStore> Durable<T> {
@@ -70,7 +74,7 @@ impl<T: TextStore> Durable<T> {
                 first_seen.unwrap_or(0)
             )));
         }
-        Ok(Durable { shard, wal, opts, since_commit: replayed.applied, replayed })
+        Ok(Durable { shard, wal, opts, since_commit: replayed.applied, replayed, failed: None, commit_error: None })
     }
 
     /// The lake, for queries.
@@ -95,23 +99,56 @@ impl<T: TextStore> Durable<T> {
     /// Log, sync, then apply a batch. When this returns `Ok`, the events are
     /// durable and visible to queries. Returns the last sequence number.
     pub fn append(&mut self, events: &[Event]) -> Result<u64> {
+        self.check_usable()?;
         let first = self.wal.next_seq();
-        for ev in events {
-            self.wal.append(ev)?;
+        let logged = events.iter().try_for_each(|ev| self.wal.append(ev).map(|_| ())).and_then(|_| self.wal.sync());
+        if let Err(e) = logged {
+            return Err(self.fail("logging", e));
         }
-        self.wal.sync()?;
         for (i, ev) in events.iter().enumerate() {
-            self.shard.ingest_at(first + i as u64, ev)?;
+            if let Err(e) = self.shard.ingest_at(first + i as u64, ev) {
+                // In the log but not in the lake. Stop here, so that no commit
+                // can cut the log past it; the next open replays it.
+                return Err(self.fail("applying a logged event", e));
+            }
         }
         self.since_commit += events.len() as u64;
         if self.opts.commit_every_events > 0 && self.since_commit >= self.opts.commit_every_events {
-            self.commit()?;
+            // The events are durable and applied whatever happens to this
+            // commit, so its failure is not the append's.
+            if let Err(e) = self.commit() {
+                self.commit_error.get_or_insert(e);
+            }
         }
         Ok(self.wal.next_seq() - 1)
     }
 
+    fn check_usable(&self) -> Result<()> {
+        match &self.failed {
+            Some(why) => Err(Error::Invalid(format!("shard stopped after an earlier failure ({why}); reopen it"))),
+            None => Ok(()),
+        }
+    }
+
+    fn fail(&mut self, doing: &str, e: Error) -> Error {
+        self.failed = Some(format!("{doing}: {e}"));
+        e
+    }
+
+    /// The failure that stopped this shard, if it has stopped.
+    pub fn failure(&self) -> Option<&str> {
+        self.failed.as_deref()
+    }
+
+    /// The first failed automatic commit or background job since last asked.
+    /// Neither loses data: the work is retried.
+    pub fn take_maintenance_error(&mut self) -> Option<Error> {
+        self.commit_error.take().or_else(|| self.shard.take_job_error())
+    }
+
     /// Commit what has been sealed and drop the part of the log no longer needed.
     pub fn commit(&mut self) -> Result<()> {
+        self.check_usable()?;
         self.shard.commit()?;
         self.wal.truncate_before(self.shard.lake().replay_from())?;
         self.since_commit = 0;
@@ -121,6 +158,9 @@ impl<T: TextStore> Durable<T> {
     /// Finish background work, seal everything and commit, so the next open
     /// has nothing to replay.
     pub fn close(mut self) -> Result<()> {
+        // A stopped shard must not seal or cut the log: the next open's
+        // replay is what puts it right.
+        self.check_usable()?;
         self.shard.drain()?;
         self.shard.lake_mut().seal_all()?;
         self.wal.finish()?;
