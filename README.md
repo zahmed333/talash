@@ -39,27 +39,57 @@ optimization history and the known limits.
 
 ## Results
 
-12,000 conversations, 475,896 runs, 954,203 events. Files on disk, read
-through memory maps; hot cache; one thread. Every query from both engines is
+Measured on a quiet machine, files on an internal NVMe drive read through
+memory maps, hot cache, one query thread. Every query from both engines is
 checked against a brute-force oracle before it is timed.
 
-| Query | Event log p50 | talash p50 | talash p99 |
-|---|---|---|---|
-| Newest 50, rare filter | 3,804 µs | 3.1 µs | 10.0 µs |
-| Newest 50, one customer | 389 µs | 0.9 µs | 1.2 µs |
-| Newest 50, common filter | 8.9 µs | 0.8 µs | 0.9 µs |
-| Newest 50 in a time window | 7.9 µs | 1.1 µs | 1.2 µs |
-| Newest 50, slow runs | 147 µs | 2.8 µs | 4.2 µs |
-| Aggregate over all time | 1,474 µs | 0.1 µs | 53.9 µs |
-| Trace tree load | 0.9 µs | 0.2 µs | 0.4 µs |
-| Trace load with payloads | 36.0 µs | 3.5 µs | 26.6 µs |
-| Text search, rare term | 4.5 µs | 0.7 µs | 4.0 µs |
-| Text search, common term | 2,208 µs | 181 µs | 230 µs |
+**Against a plain event log** (12,000 conversations, 475,896 runs, 954,203 events):
 
-Storage is 380 MB against 4,836 MB. Ingest is about 135,000 events per second
-against 25,000. With background work on worker threads the slowest single
-ingest call measured was 4 to 5 ms (that measurement was taken while the
-machine was busy with other work, as was a median of about 7 µs per call).
+| Query | Event log p50 | Talash p50 | Talash p99 |
+|---|---|---|---|
+| Newest 50, rare filter | 3,798 µs | 3.1 µs | 9.2 µs |
+| Newest 50, one customer | 366 µs | 0.9 µs | 1.0 µs |
+| Newest 50, common filter | 8.7 µs | 0.8 µs | 0.9 µs |
+| Newest 50 in a time window | 7.8 µs | 1.1 µs | 1.3 µs |
+| Newest 50, slow runs | 144 µs | 2.7 µs | 4.2 µs |
+| Aggregate over all time | 1,445 µs | 0.1 µs | 54.6 µs |
+| Trace tree load | 0.8 µs | 0.2 µs | 0.3 µs |
+| Trace load with payloads | 37.1 µs | 3.7 µs | 26.1 µs |
+| Text search, rare term | 4.5 µs | 0.8 µs | 4.2 µs |
+| Text search, common term | 2,204 µs | 176 µs | 229 µs |
+
+Storage is 380 MB against 4,836 MB. Ingest is about 129,000 events per second
+against 25,000.
+
+**At four times the size** (48,000 conversations, 1,907,212 runs, 3,824,244
+events, 1.6 GB on disk in 38 segments; Talash only, since the baseline would
+need tens of gigabytes of memory):
+
+| Query | p50 | p99 |
+|---|---|---|
+| Newest 50, rare filter | 3.3 µs | 19.0 µs |
+| Newest 50, one customer | 0.9 µs | 1.0 µs |
+| Newest 50, common filter | 1.3 µs | 1.7 µs |
+| Newest 50 in a time window | 1.3 µs | 2.7 µs |
+| Aggregate over all time | 0.2 µs | 424 µs |
+| Trace tree load | 0.2 µs | 0.4 µs |
+| Trace load with payloads | 4.2 µs | 31.9 µs |
+| Text search, rare term | 3.2 µs | 45.9 µs |
+| Text search, common term | 573 µs | 704 µs |
+
+Queries that stop early stay flat as data grows. The ones that grow are those
+whose work is proportional to the answer: an aggregate over two predicates
+sums every matching row, and a common term returns thousands of
+conversations. Ingest held at about 121,000 events per second.
+
+**Ingest latency** (12,000 conversations, every call timed): the median call
+is 3.6 µs. With housekeeping done inline the slowest call was 83 ms; with it
+on two worker threads the slowest was 0.9 ms and none exceeded 1 ms.
+
+**Through the HTTP server** (one shard, each batch of 100 events logged and
+synced before the reply): about 32,000 events per second from one client and
+49,000 from four; a batch is acknowledged in 2.9 ms at the median and 4.2 ms
+at the 99th percentile with one client.
 
 Read these with care:
 
@@ -70,11 +100,11 @@ Read these with care:
 - **The storage gap is partly an artefact:** the baseline compresses each
   payload separately. Deduplication's real gains are in the text index and in
   bytes read per trace.
-- **Run-to-run variation is large when the machine is busy.** Two earlier
-  runs taken while other builds were running were 1.5 to 2 times slower
-  across the board for both engines.
+- **A busy machine changes everything.** Runs taken while other builds were
+  going were 1.5 to 2 times slower for both engines.
 
-The full report is in [`results/results.md`](results/results.md).
+The full reports are in [`results/results.md`](results/results.md) and
+[`results/large/results.md`](results/large/results.md).
 
 ## Build and run
 
@@ -83,12 +113,35 @@ Needs a recent stable Rust toolchain. All dependencies are pure Rust.
 ```
 cargo test --workspace
 cargo run --release -p talash-bench -- --threads 12000 --data data-rs --out results
+cargo run --release -p talash-bench -- --threads 48000 --lake-only --data data-rs --out results/large
 cargo run --release -p talash-probe -- 6000 32768
 ```
 
 `.cargo/config.toml` builds for the local CPU (`target-cpu=native`); delete
 it for a portable build. `Cargo.lock` pins `chrono` 0.4.39 and `ahash` 0.8.11
 so the Arrow crate builds on the Windows GNU toolchain without `dlltool`.
+
+## Running the server
+
+```
+cargo run --release -p talash-server -- --data ./talash-data
+```
+
+It listens on `127.0.0.1:4318` and accepts:
+
+| Send | To |
+|---|---|
+| OpenTelemetry traces (OTLP/HTTP JSON) | `POST /v1/traces` |
+| LangSmith-style runs | `POST /runs`, `POST /runs/batch`, `PATCH /runs/{id}` |
+| Talash's own events, one JSON object per line | `POST /v1/events` |
+| Feedback scores | `POST /v1/feedback` |
+| Queries | `POST /v1/query` |
+
+A `200` means the batch is on disk and visible to queries. Killing the
+process is safe: the next start replays its log. **There is no authentication
+and no TLS**, so anything beyond the local machine must go through a proxy
+that provides both. It has been tested against fixtures, not yet against a
+real SDK. See [`crates/talash-server/README.md`](crates/talash-server/README.md).
 
 ## Embedding
 
@@ -108,7 +161,8 @@ A `Lake` is one shard: one writer, any number of readers. It spawns no
 threads and reads no clock. Swap `FsStore` for any `BlobStore` and
 `talash_text::Store` for any `TextStore`. To keep ingest calls short, use
 `talash_host::Shard`, or call `take_job` / `finish_job` from your own
-executor.
+executor. For crash safety use `talash_host::Durable`, which adds a
+write-ahead log and replays it on open.
 
 ## Crates
 
@@ -117,9 +171,10 @@ executor.
 | `talash-types` | Events, query types, the `TraceEngine`, `BlobStore` and `TextStore` traits, posting containers |
 | `talash-core` | The engine: open-run table, zero-copy segments, background jobs, compaction, recovery, query executor |
 | `talash-text` | Content-addressed message store, list prefix tree, full-text index |
-| `talash-host` | A lake plus worker threads for its background jobs |
+| `talash-host` | A lake plus worker threads for its background jobs; `Durable` adds the log and crash recovery |
 | `talash-intake` | Adapters from OpenTelemetry OTLP JSON, LangSmith-style runs and native JSON lines to events |
-| `talash-wal` | Write-ahead log with per-file message dedup (**untested**) |
+| `talash-wal` | Write-ahead log with per-file message dedup |
+| `talash-server` | HTTP server: durable intake for the formats above, and queries |
 | `talash-wire`, `talash-cli` | JSON wire format and a JSON-lines request/response process (`talash serve`) |
 | `talash-ffi` | C ABI, JSON in and out (`include/talash.h`, Python example in `examples/smoke.py`) |
 | `talash-arrow` | Export to Arrow record batches and IPC files |

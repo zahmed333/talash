@@ -42,10 +42,11 @@ Hosts scale by running many shards; nothing is shared between them.
 | `talash-baseline` | Sonnet | Event-log engine for apples-to-apples ratios |
 | `talash-wire`, `-cli`, `-ffi` | Sonnet | JSON wire format, JSONL process, C ABI |
 | `talash-arrow` | Sonnet | Arrow record batches and IPC files |
-| `talash-host` | lead | A lake plus worker threads for its background jobs |
+| `talash-host` | lead | A lake plus worker threads; `Durable` adds the log and crash recovery |
 | `talash-probe` | lead | Clocks every ingest call of the core alone |
 | `talash-intake` | Sonnet | OpenTelemetry, LangSmith and native formats to events |
-| `talash-wal` | lead | Write-ahead log (written, not yet tested) |
+| `talash-wal` | lead | Write-ahead log with per-file message dedup |
+| `talash-server` | Sonnet | HTTP intake and query server over durable shards |
 
 The lead writes the parts where a subtle bug corrupts data or silently returns
 wrong answers: the on-disk format, the merge of start and end events, late-end
@@ -190,6 +191,21 @@ if its run is already sealed, feedback is skipped because it is committed
 with the manifest, and an end closes only runs that this replay re-created.
 Everything below the watermark can be discarded.
 
+**The durable shard and the log.** `talash-host::Durable` is the host side of
+that contract. `append` writes a batch to the write-ahead log, syncs it, and
+only then applies it, so a reply means durable and queryable. The log writes
+each distinct message body once per file and refers to it by a seeded,
+per-project hash afterwards, so re-sent conversation history costs 16 bytes
+per message. Records carry a check over the payload and the sequence number,
+are numbered consecutively, and files must continue one another; a log that
+does not cover what recovery needs is refused, not partially replayed. After
+each commit the log is cut back to the watermark.
+
+**The server.** `talash-server` runs one durable shard per thread and routes
+projects to shards by hash. It replies only after every shard a batch touched
+has made it durable, enqueues a multi-shard batch all-or-nothing, and answers
+503 with `Retry-After` when a shard's queue is full.
+
 ## Verification
 
 - Posting containers: randomized tests against `BTreeSet`.
@@ -201,16 +217,30 @@ Everything below the watermark can be discarded.
   random order; never taken; on a real worker thread; with injected write
   failures and retries. Each must match the oracle at every checkpoint, with
   ends observed arriving for frozen batches and for segments mid-compaction.
-- Mutation checks: three deliberate breakages of the new paths were each
-  caught by those tests.
+- Mutation checks: deliberate breakages of the freeze, compaction, replay
+  and durable-shard paths. Where a breakage was not caught, a test was added.
+- The log: round trip, replay from any point, torn tails, random bit flips
+  (which must only ever shorten the log or raise an error), truncation.
+- The durable shard and the server: killed at random points and reopened,
+  compared with the oracle fed exactly the acknowledged events.
+- Two independent reviews, each leaving failing tests for what it found;
+  those tests are kept (`tests/review_*.rs`, `tests/review2_*.rs`).
 - Benchmark: every timed query is verified first; a mismatch aborts.
 
 ## Known limits of this build
 
 - **Not production-ready.** Written by AI models in one session and not
   reviewed line by line by a person. See `docs/BUILD_LOG.md`.
-- **No durable host yet.** The core supports replay, and a write-ahead log
-  crate exists but is untested; nothing ties them together or serves traffic.
+- **The server is a first version.** Queries run on each shard's writer
+  thread; there is no authentication, TLS or gzip; the shard count is fixed
+  per data directory; it has never received traces from a real SDK.
+- **A shard stops on an apply failure.** If a logged event cannot be applied,
+  the durable shard refuses further writes until it is reopened and replayed.
+- **Delivery is at-least-once.** A batch whose reply was lost, or that failed
+  after some shards accepted it, may be applied when retried or on restart.
+- **Duplicate checks cost a lookup.** Every `Start` is checked against the
+  project's sealed segments (`check_sealed_duplicates`), which grows with the
+  number of segments when trace ids are not time-ordered.
 - **Inline mode pauses.** With the default `inline_jobs = true`, sealing and
   compaction run inside `ingest` (measured up to about 200 ms at 12,000
   conversations, on a busy machine). With worker threads the slowest call

@@ -38,32 +38,32 @@ implementation of that structure, built to be embedded in other systems.
 |---|---|
 | 1. Fast queries | Met on synthetic data, hot cache. See the README table. |
 | 2. Embeddable | Met: traits for storage, messages and background work; CLI, C ABI, Arrow export. |
-| 3. Short ingest calls | Met with worker threads (slowest call 4–5 ms). Not in the default inline mode. |
-| 4. Correctness | Oracle, fuzz, mutation and independent-review coverage of the core. Write-ahead log untested. |
-| 5. Real intake | Format adapters done. No durable host or server yet. |
+| 3. Short ingest calls | Met with worker threads. Not in the default inline mode. |
+| 4. Correctness | Oracle, fuzz, mutation checks and two independent reviews, covering the engine, the log and crash recovery. |
+| 5. Real intake | An HTTP server accepts OpenTelemetry, LangSmith-style and native traces durably and survives being killed. It has only ever seen test fixtures, not a real SDK. |
 
 ## Open work, in order
 
-1. **Confirm the text search fix.** Common-term search became about 1.7–2x
-   slower when the message store's ingest pauses were removed. A fix was
-   started and interrupted before it reported. Measurements afterwards
-   suggest it landed (159 µs against 143 µs originally, at 6,000
-   conversations), and the tests pass, but nobody has read that change.
-2. **Test the write-ahead log** (`talash-wal`): round trip, message
-   dedup within a file, torn tail, truncation, corrupt records.
-3. **Durable shard.** Combine the threaded host and the log: append and sync
-   before applying, replay from `replay_from()` on open, commit and then
-   truncate the log. Test by killing it at random points and comparing with
-   the oracle.
-4. **HTTP intake server** on top of the adapters and the durable shard:
-   OpenTelemetry, LangSmith and native endpoints, query endpoints, batching,
-   back-pressure, routing projects to shards.
-5. **End-to-end test:** send traces over HTTP, crash, restart, query.
-6. **Cheaper commits:** make the manifest incremental so it stops growing
-   with every patch and feedback signal.
-7. Then the design document's list: hierarchical segment summary, cold tier,
-   parallel aggregates, range indexes on numeric attributes, a client-side
-   dedup protocol.
+1. **Real traces.** Point an actual agent SDK (an OpenTelemetry-instrumented
+   app, the LangSmith client) at the server. The adapters were written from
+   the published formats and checked against fixtures written for the tests.
+2. **A person reads the risky code.** `talash-core` (`lake.rs`, `seg.rs`,
+   `jobs.rs`), `talash-wal` and `talash-host/src/durable.rs`. Two model
+   reviews found thirteen defects between them; that is evidence the code
+   needed review, not that it is now clean.
+3. **Readers alongside the writer in the server.** Queries currently run on
+   each shard's writer thread, so a slow query delays ingest. The lake
+   already supports concurrent readers; the server does not use that yet.
+4. **Authentication and TLS.** The server has neither and binds to loopback.
+5. **Cheaper commits.** The manifest is rewritten whole and grows with every
+   patch, sealed-open run and feedback signal.
+6. **Power loss.** Blob writes and the log are synced, but nothing here can
+   test a real power cut, and directories are only synced on Unix.
+7. **Cold reads and scale.** Latency with a cold cache has never been
+   measured, and the largest run so far is about two million runs.
+8. Then the design document's list: hierarchical segment summary, cold tier
+   on object storage, parallel aggregates, range indexes on numeric
+   attributes, a client-side dedup protocol.
 
 ## Honest caveats
 

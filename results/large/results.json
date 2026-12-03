@@ -1,0 +1,237 @@
+{
+  "ingest": [
+    {
+      "engine": "lake",
+      "events": 3824244,
+      "events_per_sec": 121070.2714264087,
+      "secs": 31.586978
+    }
+  ],
+  "meta": {
+    "events": 3824244,
+    "gen_secs": 10.6049916,
+    "runs": 1907212,
+    "seed": 7,
+    "threads": 48000,
+    "traces": 136459
+  },
+  "queries": [
+    {
+      "avg_result": 14.413333333333334,
+      "draws": 300,
+      "engines": [
+        {
+          "bytes": 893.6266666666667,
+          "engine": "lake",
+          "p50_us": 0.24189189189189186,
+          "p95_us": 0.35000000000000003,
+          "p99_us": 0.3754716981132075,
+          "postings": 0.0,
+          "rows": 14.413333333333334,
+          "segs": 1.0
+        }
+      ],
+      "nonempty": 300,
+      "title": "Trace tree load",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 15.24,
+      "draws": 100,
+      "engines": [
+        {
+          "bytes": 20667.5,
+          "engine": "lake",
+          "p50_us": 4.16,
+          "p95_us": 25.1,
+          "p99_us": 31.9,
+          "postings": 0.0,
+          "rows": 15.24,
+          "segs": 1.0
+        }
+      ],
+      "nonempty": 100,
+      "title": "Trace load with payloads",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 50.0,
+      "draws": 100,
+      "engines": [
+        {
+          "bytes": 3692.58,
+          "engine": "lake",
+          "p50_us": 1.28125,
+          "p95_us": 1.7,
+          "p99_us": 1.7249999999999999,
+          "postings": 1014.65,
+          "rows": 69.04,
+          "segs": 1.0
+        }
+      ],
+      "nonempty": 100,
+      "title": "Newest 50, common filter",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 42.91,
+      "draws": 100,
+      "engines": [
+        {
+          "bytes": 38964.34,
+          "engine": "lake",
+          "p50_us": 3.3333333333333335,
+          "p95_us": 17.3,
+          "p99_us": 19.0,
+          "postings": 41874.4,
+          "rows": 44.08,
+          "segs": 8.21
+        }
+      ],
+      "nonempty": 100,
+      "title": "Newest 50, rare filter",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 48.22,
+      "draws": 100,
+      "engines": [
+        {
+          "bytes": 1468.88,
+          "engine": "lake",
+          "p50_us": 0.9105263157894737,
+          "p95_us": 1.01,
+          "p99_us": 1.0444444444444445,
+          "postings": 85.36,
+          "rows": 53.55,
+          "segs": 1.62
+        }
+      ],
+      "nonempty": 100,
+      "title": "Newest 50, one customer",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 50.0,
+      "draws": 50,
+      "engines": [
+        {
+          "bytes": 14778.72,
+          "engine": "lake",
+          "p50_us": 3.5500000000000003,
+          "p95_us": 4.34,
+          "p99_us": 4.38,
+          "postings": 0.0,
+          "rows": 615.78,
+          "segs": 1.18
+        }
+      ],
+      "nonempty": 50,
+      "title": "Newest 50, slow runs",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 47.0,
+      "draws": 50,
+      "engines": [
+        {
+          "bytes": 10932.52,
+          "engine": "lake",
+          "p50_us": 1.3266666666666667,
+          "p95_us": 2.177777777777778,
+          "p99_us": 2.6875,
+          "postings": 21346.24,
+          "rows": 102.5,
+          "segs": 1.06
+        }
+      ],
+      "nonempty": 47,
+      "title": "Newest 50 in a time window",
+      "unit": "runs"
+    },
+    {
+      "avg_result": 87358.66666666667,
+      "draws": 24,
+      "engines": [
+        {
+          "bytes": 108536.08333333333,
+          "engine": "lake",
+          "p50_us": 0.2357142857142857,
+          "p95_us": 200.9,
+          "p99_us": 423.5,
+          "postings": 46524.833333333336,
+          "rows": 5955.583333333333,
+          "segs": 13.291666666666666
+        }
+      ],
+      "nonempty": 24,
+      "title": "Aggregate over all time",
+      "unit": "runs counted"
+    },
+    {
+      "avg_result": 517.5833333333334,
+      "draws": 60,
+      "engines": [
+        {
+          "bytes": 1307.3833333333334,
+          "engine": "lake",
+          "p50_us": 3.1571428571428575,
+          "p95_us": 30.7,
+          "p99_us": 45.9,
+          "postings": 554.4333333333333,
+          "rows": 0.0,
+          "segs": 0.0
+        }
+      ],
+      "nonempty": 60,
+      "title": "Text search, rare term",
+      "unit": "threads"
+    },
+    {
+      "avg_result": 19335.0,
+      "draws": 10,
+      "engines": [
+        {
+          "bytes": 179147.4,
+          "engine": "lake",
+          "p50_us": 573.0,
+          "p95_us": 704.5,
+          "p99_us": 704.5,
+          "postings": 607936.3,
+          "rows": 0.0,
+          "segs": 0.0
+        }
+      ],
+      "nonempty": 10,
+      "title": "Text search, common term",
+      "unit": "threads"
+    },
+    {
+      "avg_result": 50.0,
+      "draws": 16,
+      "engines": [
+        {
+          "bytes": 0.0,
+          "engine": "lake",
+          "p50_us": 4.1,
+          "p95_us": 5.525,
+          "p99_us": 5.525,
+          "postings": 0.0,
+          "rows": 107.0,
+          "segs": 0.0
+        }
+      ],
+      "nonempty": 16,
+      "title": "Feedback filter",
+      "unit": "traces"
+    }
+  ],
+  "sizes": [
+    {
+      "core_bytes": 298101724,
+      "engine": "lake",
+      "payload_bytes": 954992552,
+      "text_index_bytes": 260519553
+    }
+  ]
+}

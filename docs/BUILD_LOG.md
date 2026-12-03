@@ -39,8 +39,11 @@ went wrong along the way.
   tiered compaction, and sequence-numbered ingest with a replay watermark.
 - `talash-host`: a lake plus worker threads for its background jobs.
 - `talash-probe`: clocks every ingest call of the core alone.
-- `talash-wal`: write-ahead log with per-file message dedup. Written and
-  compiling, **not yet tested**.
+- `talash-wal`: write-ahead log with per-file message dedup, and its tests.
+  The lead's own damage test (random bit flips) caught a real bug before
+  review: a flipped bit in a record's sequence number went undetected
+  because the check value did not cover all of it.
+- `Durable` in `talash-host`: the log tied to the engine, with crash tests.
 - The Python prototype, the design document, integration of every agent's
   work, and all benchmarking and profiling.
 
@@ -130,6 +133,40 @@ could not verify, and implemented tolerantly: message part types for tool
 calls, tool responses, reasoning and blobs; the older per-message span
 events; `gen_ai.system`, `session.id`, `thread.id` and the deployment
 environment attributes.
+
+### Claude Sonnet: HTTP server (`talash-server`)
+
+Endpoints for OpenTelemetry, LangSmith-style and native intake, read-only
+queries, health and stats, over one durable shard per thread. It wrote its
+own bounded queue so that a batch spanning shards is accepted all-or-nothing,
+found and fixed a crash when its log output pipe was closed, and added a
+read-only entry point to the wire crate. Its end-to-end tests compare HTTP
+answers with the oracle through repeated kills.
+
+### Claude Opus: second independent review (log, durable shard, message store)
+
+Seven defects, six with failing tests:
+
+1. A rejected or failed log append left message bodies marked as written, so
+   a later record could refer to a body that was never in the file, and the
+   log could not be replayed again (data loss).
+2. A commit taken part-way through a replay moved the watermark past events
+   not yet replayed (data loss, for hosts that commit during recovery).
+3. A log with a file missing in the middle was accepted, silently dropping
+   its events.
+4. A failed background job aborted the apply loop, leaving a batch logged but
+   partly applied; a crash then recovered it and a clean shutdown discarded it.
+5. A `Start` re-sent after its run was sealed added a second row.
+6. Message-store jobs piled up without bound when a host stopped taking them.
+7. A damaged list reference could request a multi-gigabyte allocation.
+
+It also pointed out, from reading, that blob writes were not synced to disk
+before the log was cut on the strength of them. All of these are fixed. Two
+of its tests asserted the faulty precondition itself (for example "the
+failure surfaces through append") and were rewritten to assert the corrected
+behaviour. Its passing fuzz tests are kept as evidence for what it checked
+and found sound: the replay rules, the watermark with jobs in flight, crash
+points inside a commit, and the message store's search and metadata paths.
 
 ## What the prototype got wrong, and what it got right
 
